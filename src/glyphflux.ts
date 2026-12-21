@@ -39,6 +39,8 @@ function recordedActivationTimestamp(
   eventIndex: number,
   payload: FontMorphRecording,
 ): number {
+  // A reversal reuses the original layer, so there is no new DOM activation.
+  if ('segment' in payload) return events[eventIndex].timestamp;
   for (let index = eventIndex - 1; index >= 0; index -= 1) {
     const candidate = events[index] as eventWithTime & {
       data?: {
@@ -142,11 +144,17 @@ function recordedMorphAt(frame: GTReplayerFrame): ActiveFontMorph | null {
     const indexed = morphs[index];
     const activationStart = indexed.activationTimestamp - firstTimestamp;
     const start = indexed.event.timestamp - firstTimestamp;
-    const end = start + indexed.payload.duration;
-    const holdEnd = end + settledTextHold(indexed.payload);
-    if (frame.time >= activationStart && frame.time < holdEnd) {
+    if (frame.time < activationStart) continue;
+    // A new traversal supersedes the previous animation and its reading hold.
+    // Never skip across a turn on locale changes or resume an interrupted clip.
+    const next = morphs[index + 1];
+    const limit = next ? next.activationTimestamp - firstTimestamp : Infinity;
+    const end = Math.min(start + indexed.payload.duration, limit);
+    const holdEnd = Math.min(end + settledTextHold(indexed.payload), limit);
+    if (frame.time < holdEnd) {
       return { ...indexed, activationStart, start, end, holdEnd };
     }
+    break;
   }
   return null;
 }

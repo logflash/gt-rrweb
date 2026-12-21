@@ -178,7 +178,12 @@ export function eventSource(event: eventWithTime): number {
   return data && typeof data.source === 'number' ? data.source : -1;
 }
 
-type FontMorphPayload = { duration: number; settledTextHold?: number };
+type FontMorphPayload = {
+  key?: string;
+  duration: number;
+  settledTextHold?: number;
+  segment?: { from: number; to: 0 | 1 };
+};
 
 type SemanticAnimationPayload = {
   duration?: number;
@@ -269,6 +274,28 @@ export function analyzePointerInput(events: eventWithTime[]) {
   };
 }
 
+// A reversal starts at the last painted frame. Preserve the time to that
+// frame instead of inserting a full animation and reading hold before it.
+function interruptedMorphs(events: eventWithTime[]) {
+  const turns = new Map<number, { index: number; duration: number }>();
+  let previous: { index: number; payload: FontMorphPayload } | undefined;
+  for (const [index, event] of events.entries()) {
+    const payload = fontMorphPayload(event);
+    if (!payload) continue;
+    if (previous && payload.segment && payload.key === previous.payload.key) {
+      const prior = previous.payload;
+      const from = prior.segment?.from ?? 0;
+      const to = prior.segment?.to ?? 1;
+      const fraction = (payload.segment.from - from) / (to - from);
+      if (fraction >= 0 && fraction <= 1) {
+        turns.set(previous.index, { index, duration: fraction * prior.duration });
+      }
+    }
+    previous = { index, payload };
+  }
+  return turns;
+}
+
 export function compressTimeline(
   events: eventWithTime[],
   hidden: Set<number>,
@@ -291,6 +318,8 @@ export function compressTimeline(
     : -Infinity;
   let animationEnd = -Infinity;
   let animationOriginalEnd = -Infinity;
+  const turns = interruptedMorphs(events);
+  let turn: { index: number; end: number } | undefined;
 
   for (let index = 1; index < events.length; index += 1) {
     const event = events[index];
@@ -304,7 +333,11 @@ export function compressTimeline(
       !hidden.has(originalTimestamp);
     if (isDirectedClick(event)) lastPressOriginal = originalTimestamp;
 
-    if (press) {
+    if (turn) {
+      // Do not compress long frames or add click dwell inside a running morph.
+      directedTime = index === turn.index ? turn.end : Math.min(turn.end, directedTime + originalGap);
+      if (index === turn.index) turn = undefined;
+    } else if (press) {
       directedTime = Math.max(directedTime, animationEnd);
       if (originalTimestamp >= animationOriginalEnd) {
         directedTime += Math.min(
@@ -318,7 +351,10 @@ export function compressTimeline(
     }
 
     const animation = semanticAnimationPayload(event);
-    if (animation) {
+    const nextTurn = turns.get(index);
+    if (nextTurn) {
+      turn = { index: nextTurn.index, end: directedTime + nextTurn.duration };
+    } else if (animation) {
       const settledTextHold =
         Number.isFinite(animation.settledTextHold) &&
         (animation.settledTextHold ?? 0) > 0
@@ -331,7 +367,7 @@ export function compressTimeline(
         originalTimestamp + duration,
       );
     }
-    if (isMutation(event) && directedTime < animationEnd)
+    if (!turn && isMutation(event) && directedTime < animationEnd)
       directedTime = animationEnd;
     out.push({ ...event, timestamp: directedTime });
   }

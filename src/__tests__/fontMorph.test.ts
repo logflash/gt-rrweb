@@ -1,5 +1,6 @@
 import type { eventWithTime } from '@rrweb/types'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { compressTimeline } from '../replay/director'
 
 const { prepareFrames, renderFrame } = vi.hoisted(() => ({
   prepareFrames: vi.fn(),
@@ -22,6 +23,7 @@ function morphEvent(
   tag = 'font-morph',
   settledTextHold?: number,
   leadIn?: number,
+  segment?: { from: number; to: 0 | 1 },
 ): eventWithTime {
   return {
     type: 5,
@@ -31,7 +33,8 @@ function morphEvent(
       payload: {
         version: 2,
         key: 'title',
-        duration: 600,
+        duration: segment ? 600 * Math.abs(segment.to - segment.from) : 600,
+        ...(segment && { segment }),
         ...(settledTextHold === undefined ? {} : { settledTextHold }),
         ...(leadIn === undefined ? {} : { leadIn }),
         source: {
@@ -225,6 +228,65 @@ describe('font-morph replay adapter', () => {
     expect(renderFrame).toHaveBeenLastCalledWith(
       expect.objectContaining({ phase: 'active', progress: -0.20833333333333334 }),
     )
+  })
+
+  it('does not activate a reversal early or resurrect the interrupted morph', () => {
+    const mutation = {
+      type: 3,
+      timestamp: 950,
+      data: { source: 0, attributes: [{ attributes: { 'data-font-morph-active': 'title' } }] },
+    } as unknown as eventWithTime
+    const reverse = morphEvent('font-morph', 0, 0, { from: 1 / 3, to: 0 })
+    reverse.timestamp = 1200
+    const events = [metadataEvent(), mutation, morphEvent(), reverse]
+    const director = createFontMorphReplayDirector()
+    const doc = {} as Document
+    director(frame(events, 1100, 'en', doc))
+    expect(renderFrame.mock.lastCall?.[0].progress).toBeCloseTo(1 / 6)
+    expect(director(frame(events, 1150, 'ja', doc))).toEqual({ advanceTo: 1200 })
+    director(frame(events, 1300, 'ja', doc))
+    expect(renderFrame.mock.lastCall?.[0].progress).toBe(0.5)
+    director(frame(events, 1450, 'ja', doc))
+    expect(renderFrame.mock.lastCall?.[0].phase).toBe('idle')
+  })
+
+  it('selects the latest turn when repeatedly seeking through Back and Forward', () => {
+    const turns = Array.from({ length: 20 }, (_, i) => {
+      const event = morphEvent('font-morph', 0, 0, i % 2
+        ? { from: 0.4, to: 1 }
+        : { from: 0.5, to: 0 })
+      event.timestamp = 1300 + i * 60
+      return event
+    })
+    const events = [metadataEvent(), morphEvent(), ...turns]
+    const director = createFontMorphReplayDirector()
+    const doc = {} as Document
+    for (const turn of [...turns, ...turns.slice().reverse()]) {
+      director(frame(events, turn.timestamp + 30, 'en', doc))
+      const { payload } = turn.data as unknown as { payload: { duration: number } }
+      const rendered = renderFrame.mock.lastCall?.[0]
+      expect(rendered.payload).toBe(payload)
+      expect(rendered.progress).toBeCloseTo(30 / payload.duration)
+    }
+  })
+
+  it('keeps the painted turn times through mutations and reserves only the final hold', () => {
+    const mutation = (timestamp: number) =>
+      ({ type: 3, timestamp, data: { source: 0 } }) as unknown as eventWithTime
+    const back = morphEvent('font-morph', 500, 0, { from: 0.5, to: 0 })
+    back.timestamp = 1312
+    const forward = morphEvent('font-morph', 500, 0, { from: 0.25, to: 1 })
+    forward.timestamp = 1470
+    const timeline = compressTimeline(
+      [metadataEvent(), morphEvent(), mutation(1100), back, mutation(1340), forward, mutation(1480)],
+      new Set(), () => false,
+    )
+    const start = timeline[1].timestamp
+    expect(timeline.map(event => event.timestamp - start).slice(1))
+      .toEqual([0, 100, 300, 328, 450, 1400])
+    const director = createFontMorphReplayDirector()
+    director(frame(timeline, start + 375))
+    expect(renderFrame.mock.lastCall?.[0].progress).toBeCloseTo(0.25)
   })
 
   it('skips an unreadable settled hold but retains a visible one', () => {
