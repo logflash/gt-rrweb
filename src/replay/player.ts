@@ -1041,6 +1041,12 @@ function createPlayerInstance(
         container.style.height = 'auto';
       }
     }
+    layoutCrop();
+  }
+
+  // Stage resize notifications can reposition the crop, but must not resize
+  // the observed stage itself. Frame discovery already runs at playback start.
+  function layoutCrop(): void {
     const cropX = frameBox ? frameBox.x : 0;
     const cropY = frameBox ? frameBox.y : 0;
     const cropW = frameBox ? frameBox.w : recW;
@@ -1088,7 +1094,7 @@ function createPlayerInstance(
   // Re-fit whenever the stage actually changes size. The first fit() runs before the
   // controls bar reaches its final height, which shrinks the stage by a few px.
   if (window.ResizeObserver) {
-    resizeObs = new ResizeObserver(() => fit());
+    resizeObs = new ResizeObserver(layoutCrop);
     resizeObs.observe(stageEl);
   }
 

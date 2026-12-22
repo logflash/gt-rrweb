@@ -90,6 +90,38 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('recorder lifecycle', () => {
+  it('blocks same-tab external links only while capture is active', async () => {
+    const core = await loadCore();
+    const add = vi.spyOn(window, 'addEventListener');
+    const remove = vi.spyOn(window, 'removeEventListener');
+    class Link extends URL {
+      target = '';
+      hasAttribute(name: string) { return name === 'href'; }
+      getAttribute() { return this.target; }
+    }
+    vi.stubGlobal('HTMLAnchorElement', Link);
+    const start = core.start({ locales: ['en'] });
+    const guard = add.mock.calls.find(([name]) => name === 'click')![1] as EventListener;
+    const link = new Link('https://example.com/');
+    const click = (ctrlKey = false) => {
+      const event = new Event('click', { cancelable: true });
+      Object.assign(event, { button: 0, ctrlKey, composedPath: () => [{}, link] });
+      guard(event);
+      return event.defaultPrevented;
+    };
+    expect(click()).toBe(true);
+    await start;
+    expect(click()).toBe(true);
+    expect(click(true)).toBe(false);
+    link.target = '_blank';
+    expect(click()).toBe(false);
+    link.target = '_self';
+    link.href = 'http://test/internal';
+    expect(click()).toBe(false);
+    await core.stop();
+    expect(remove).toHaveBeenCalledWith('click', guard, true);
+  });
+
   it('start() reserves during prep, then reaches "recording"', async () => {
     const core = await loadCore();
     const fonts = deferred<string>();

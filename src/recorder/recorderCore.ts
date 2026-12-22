@@ -57,8 +57,35 @@ let sessionId = 0;
 let activeConfig: CoreConfig | undefined;
 const listeners = new Set<(status: RecorderStatus) => void>();
 
+// Leaving this tab discards the in-memory recording. Catch nested click
+// targets (including SVG icons) before the host app handles the link.
+function protectRecording(event: MouseEvent): void {
+  if (
+    event.defaultPrevented ||
+    event.button !== 0 ||
+    event.ctrlKey ||
+    event.metaKey ||
+    event.shiftKey ||
+    event.altKey
+  ) return;
+  const link = event.composedPath().find(
+    (node): node is HTMLAnchorElement =>
+      node instanceof HTMLAnchorElement && node.hasAttribute('href')
+  );
+  if (!link || link.hasAttribute('download')) return;
+  const target =
+    link.getAttribute('target') ??
+    document.querySelector<HTMLBaseElement>('base[target]')?.target;
+  if (target && !['_self', '_top', '_parent'].includes(target.toLowerCase())) return;
+  if (!/^https?:$/.test(link.protocol) || link.origin === window.location.origin) return;
+  event.preventDefault();
+  event.stopPropagation();
+}
+
 function setStatus(next: RecorderStatus): void {
   if (status === next) return;
+  if (status === 'idle') window.addEventListener('click', protectRecording, true);
+  if (next === 'idle') window.removeEventListener('click', protectRecording, true);
   status = next;
   for (const listener of listeners) listener(status);
 }
