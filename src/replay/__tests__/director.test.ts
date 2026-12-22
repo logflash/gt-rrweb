@@ -225,6 +225,28 @@ describe('directed timeline', () => {
     expect(compressed[2].timestamp).toBe(1180);
   });
 
+  it('commits a reversed endpoint before holding subsequent mutations', () => {
+    const events = [
+      mutation(0),
+      event(10, {
+        tag: 'font-morph',
+        payload: {
+          key: 'heading',
+          segment: { from: 0.25, to: 0 },
+          duration: 200,
+          settledTextHold: 500,
+        },
+      }, REPLAY_EVENT.Custom),
+      event(11, {
+        source: REPLAY_SOURCE.Mutation,
+        adds: [{ node: { attributes: { 'data-font-morph': 'heading' } } }],
+      }),
+      mutation(12),
+    ];
+    const timeline = compressTimeline(events, new Set(), () => false);
+    expect(timeline.map(({ timestamp }) => timestamp)).toEqual([0, 10, 11, 710]);
+  });
+
   it('holds later mutations for semantic animation plus settled-text time', () => {
     const events = [
       event(0, {}, REPLAY_EVENT.Meta),

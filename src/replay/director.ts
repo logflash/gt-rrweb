@@ -318,6 +318,7 @@ export function compressTimeline(
     : -Infinity;
   let animationEnd = -Infinity;
   let animationOriginalEnd = -Infinity;
+  let pendingEndpoint: string | undefined;
   const turns = interruptedMorphs(events);
   let turn: { index: number; end: number } | undefined;
 
@@ -351,6 +352,7 @@ export function compressTimeline(
     }
 
     const animation = semanticAnimationPayload(event);
+    if (animation) pendingEndpoint = animation.segment ? animation.key : undefined;
     const nextTurn = turns.get(index);
     if (nextTurn) {
       turn = { index: nextTurn.index, end: directedTime + nextTurn.duration };
@@ -367,8 +369,18 @@ export function compressTimeline(
         originalTimestamp + duration,
       );
     }
-    if (!turn && isMutation(event) && directedTime < animationEnd)
-      directedTime = animationEnd;
+    if (isMutation(event)) {
+      // Reversals are emitted inside the click handler, before the framework
+      // commits the replacement endpoint. Holding that commit would leave the
+      // director looking for the destination until after its reading pause.
+      const commitsEndpoint = pendingEndpoint && incrementalData(event)?.adds?.some(({ node }) => {
+        const element = node as { attributes?: Record<string, unknown> } | undefined;
+        return element?.attributes?.['data-font-morph'] === pendingEndpoint;
+      });
+      pendingEndpoint = undefined;
+      if (!turn && !commitsEndpoint && directedTime < animationEnd)
+        directedTime = animationEnd;
+    }
     out.push({ ...event, timestamp: directedTime });
   }
   return out;

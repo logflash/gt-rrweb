@@ -34,8 +34,8 @@ importers:
         specifier: '>=18.0.0 <20.0.0'
         version: 19.3.0(@types/react@19.3.4)
       glyphflux:
-        specifier: ^0.2.0
-        version: 0.2.0
+        specifier: ^0.2.1
+        version: 0.2.1
       morphdom:
         specifier: ^2.7.5
         version: 2.7.8
@@ -789,8 +789,8 @@ packages:
     resolution: {integrity: sha512-AOIgSQCepiJYwP3ARnGx+5VnTu2HBYdzbGP45eLw1vr3zB3vZLeyed1sC9hnbcOc9/SrMyM5RPQrkGz4aS9Zow==}
     engines: {node: '>= 6'}
 
-  glyphflux@0.2.0:
-    resolution: {integrity: sha512-Gjgcx4UbTRUvxnZB84guAw3MI5689NPmJ/iLXK+tRvVRQDrfOrjxKE7ibclxN+1NPxCOBtj7dV7uFNS3KoZsfg==}
+  glyphflux@0.2.1:
+    resolution: {integrity: sha512-1dJ5cJxRB7X5/VY2onMFxacQJaTG2IqDRnwH6dYCMRLmeUCDhM/0pxyI7ioruZFv/DCQrDO6VfJM5i4daEM58w==}
     engines: {node: '>=20'}
     hasBin: true
 
@@ -2062,7 +2062,7 @@ snapshots:
     dependencies:
       is-glob: 4.0.3
 
-  glyphflux@0.2.0:
+  glyphflux@0.2.1:
     dependencies:
       '@mdx-js/mdx': 3.1.1
       clipper-lib: 6.4.2
