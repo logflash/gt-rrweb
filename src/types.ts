@@ -50,6 +50,16 @@ export type MessageFormatter = (
   variables: Record<string, string | number | boolean | null>,
 ) => string | undefined;
 
+/** GT v12 message trees contain text, plural pound signs and placeholder tuples.
+ * The host validates the tuple schema with its own ICU version before formatting. */
+export type IcuMessageTree = readonly (string | 0 | readonly unknown[])[];
+export type MessageTreeFormatter = (
+  tree: IcuMessageTree,
+  locale: string,
+  variables: Parameters<MessageFormatter>[2],
+  hash: string,
+) => string | undefined;
+
 export type HarvestOptions = {
   /**
    * Load a locale's published translations (hash → content) — e.g. GT's `loadTranslations`
@@ -71,6 +81,8 @@ export type HarvestOptions = {
    * remains host-provided so gt-rrweb does not depend on a particular i18n runtime.
    */
   formatMessage?: MessageFormatter;
+  /** Format GT v12 ICU trees. The hash allows looking up external Intl options. */
+  formatMessageTree?: MessageTreeFormatter;
   /**
    * The locale the recording was captured in (the source render). Defaults to the GT
    * locale cookie (`localeCookieName`), then `locales[0]`. Set this when the app doesn't

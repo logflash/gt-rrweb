@@ -5,6 +5,8 @@ import type {
   HarvestOptions,
   LocaleTextOverlay,
   MessageFormatter,
+  IcuMessageTree,
+  MessageTreeFormatter,
   TranslationsLoader,
 } from './types';
 
@@ -40,7 +42,13 @@ export type GtJsxChild = string | GtElement | GtVariable;
 export type GtJsxChildren = GtJsxChild | GtJsxChild[];
 
 /** A locale's translations: hash → translated content (null when untranslated). */
-export type TranslationDict = Record<string, GtJsxChildren | null>;
+export type TranslationDict = Record<string, GtJsxChildren | IcuMessageTree | null>;
+
+// JSX arrays hold strings and element objects. Only ICU trees contain tuples
+// or a numeric pound sign. A text-only array is ambiguous, so keep it as JSX.
+function isIcuTree(entry: TranslationDict[string] | undefined): entry is IcuMessageTree {
+  return Array.isArray(entry) && entry.some((part: unknown) => part === 0 || Array.isArray(part));
+}
 
 /**
  * A flattened leaf, one per rendered text node in document order: translatable `text`,
@@ -338,17 +346,30 @@ export function collectHashNodes(events: eventWithTime[]): HashNode[] {
 export function overlayFromDict(
   hashNodes: HashNode[],
   dict: TranslationDict,
-  options?: { locale: string; formatMessage?: MessageFormatter },
+  options?: { locale: string } & Pick<HarvestOptions, 'formatMessage' | 'formatMessageTree'>,
 ): Record<number, string> {
   const bag: Record<number, string> = {};
   for (const node of hashNodes) {
     const entry = dict[node.hash];
     let leaves: GtLeaf[] | null;
     if (node.icuVariables) {
-      if (typeof entry !== 'string' || !options?.formatMessage) continue;
-      const formatted = options.formatMessage(entry, options.locale, node.icuVariables);
+      if (!options || node.textNodes.length !== 1) continue;
+      let formatted: string | undefined;
+      try {
+        if (typeof entry === 'string') {
+          formatted = options.formatMessage?.(entry, options.locale, node.icuVariables);
+        } else if (isIcuTree(entry)) {
+          formatted = options.formatMessageTree?.(
+            entry, options.locale, node.icuVariables, node.hash,
+          );
+        }
+      } catch {
+        // Invalid variables or a malformed translation must not lose the other overlays.
+        continue;
+      }
       leaves = typeof formatted === 'string' ? [{ text: formatted }] : null;
     } else {
+      if (isIcuTree(entry)) continue;
       leaves = flattenEntry(entry);
     }
     if (!leaves || leaves.length !== node.textNodes.length) continue;
@@ -408,6 +429,7 @@ export async function harvestHash(
     loadTranslations: TranslationsLoader;
     hashMessage?: (message: string) => string | undefined;
     formatMessage?: MessageFormatter;
+    formatMessageTree?: MessageTreeFormatter;
   },
 ): Promise<LocaleTextOverlay> {
   const targets = locales.filter((l) => l && l !== opts.source);
@@ -435,6 +457,7 @@ export async function harvestHash(
     const bag = overlayFromDict(hashNodes, dict, {
       locale: target,
       formatMessage: opts.formatMessage,
+      formatMessageTree: opts.formatMessageTree,
     });
     if (recorded && opts.hashMessage) {
       Object.assign(
@@ -491,7 +514,15 @@ export async function harvestLocales(
     loadTranslations: options.loadTranslations,
     hashMessage: options.hashMessage,
     formatMessage: options.formatMessage,
+    formatMessageTree: options.formatMessageTree,
   });
 }
 
-export type { HarvestOptions, LocaleTextOverlay, MessageFormatter, TranslationsLoader };
+export type {
+  HarvestOptions,
+  IcuMessageTree,
+  LocaleTextOverlay,
+  MessageFormatter,
+  MessageTreeFormatter,
+  TranslationsLoader,
+};

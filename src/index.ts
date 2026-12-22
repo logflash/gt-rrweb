@@ -17,5 +17,7 @@ export {
   type HarvestOptions,
   type LocaleTextOverlay,
   type MessageFormatter,
+  type IcuMessageTree,
+  type MessageTreeFormatter,
   type TranslationsLoader,
 } from './types';

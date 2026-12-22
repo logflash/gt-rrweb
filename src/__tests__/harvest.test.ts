@@ -349,6 +349,42 @@ describe('overlayFromDict', () => {
     );
   });
 
+  it('harvests v12 plurals alongside legacy strings and JSX', async () => {
+    const tree = [['count', 'plural', { one: [0, ' libro'], other: [0, ' libros'] }]] as const;
+    const events = [fullSnapshot(el(1, 'MAIN', [
+      icuSpan(2, 'COUNT', { count: 2 }, [text(3, '2 books')]),
+      icuSpan(4, 'LEGACY', { count: 1 }, [text(5, '1 item')]),
+      icuSpan(6, 'JSX', {}, [text(7, 'Original')]),
+      icuSpan(8, 'BAD', {}, [text(9, 'Invalid')]),
+      icuSpan(10, 'SPLIT', {}, [text(11, 'A'), text(12, 'B')]),
+    ]))];
+    const formatMessageTree = vi.fn((_tree, _locale, vars, hash) => {
+      if (hash === 'BAD') throw new Error('invalid message');
+      return vars.count + ' libros';
+    });
+    const result = await harvestLocales(events, ['en', 'es'], {
+      loadTranslations: async () => ({
+        COUNT: tree, LEGACY: '{count} artículo', JSX: [{ t: 'span', c: 'Texto' }],
+        BAD: [['missing']], SPLIT: tree,
+      }),
+      formatMessageTree,
+      formatMessage: () => '1 artículo',
+    });
+    expect(result).toEqual({ es: { 3: '2 libros', 5: '1 artículo' } });
+    expect(formatMessageTree).toHaveBeenCalledTimes(2);
+    expect(formatMessageTree).toHaveBeenCalledWith(tree, 'es', { count: 2 }, 'COUNT');
+  });
+
+  it('never flattens a v12 tree as JSX or sends it to a string formatter', () => {
+    const dict: TranslationDict = { COUNT: ['Total: ', ['count']] };
+    const formatMessage = vi.fn();
+    const node = { hash: 'COUNT', textNodes: [{ id: 1, text: 'Total' }, { id: 2, text: '1' }] };
+    expect(overlayFromDict([node], dict)).toEqual({});
+    expect(overlayFromDict([{ ...node, textNodes: [node.textNodes[0]], icuVariables: { count: 1 } }],
+      dict, { locale: 'es', formatMessage })).toEqual({});
+    expect(formatMessage).not.toHaveBeenCalled();
+  });
+
   it('skips ICU wrappers when no host formatter is configured', () => {
     const icuNodes = collectHashNodes([
       fullSnapshot(

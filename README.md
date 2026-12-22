@@ -27,6 +27,28 @@ corepack pnpm e2e
 
 `e2e:fixture` regenerates the generic browser recording used by the E2E suite.
 
+## ICU message trees
+
+For a single rendered text node, record the catalog key in `data-_gt-hash` and
+the JSON variable map in `data-_gt-icu`. Supply this option alongside
+`loadTranslations` for GT v12 message trees. Keep `formatMessage` for ICU strings.
+
+```ts
+import { formatMessageTree, isMessageTree } from '@generaltranslation/icu'
+import type { MessageTreeFormatter } from 'gt-rrweb'
+
+const formatTree: MessageTreeFormatter = (tree, locale, variables) =>
+  isMessageTree(tree)
+    ? formatMessageTree(tree, locale, variables, { formats: {}, timeZone: 'UTC' })
+    : undefined
+
+const harvest = { loadTranslations, formatMessageTree: formatTree }
+```
+
+The optional fourth callback parameter is the message hash. Use it to look up
+external formatting options when needed. Missing or invalid translations keep
+the recorded text. The formatter runs during harvesting, so replay needs no ICU runtime.
+
 ## Font morph replay
 
 The optional `gt-rrweb/glyphflux` entry adapts compact Glyphflux semantic
