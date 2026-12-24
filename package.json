@@ -64,7 +64,7 @@
     "@types/node": "^22.13.5",
     "@types/react": ">=18.0.0 <20.0.0",
     "@types/react-dom": ">=18.0.0 <20.0.0",
-    "glyphflux": "^0.3.1",
+    "glyphflux": "^0.3.2",
     "morphdom": "^2.7.5",
     "oxlint": "^1.79.0",
     "playwright-core": "^1.57.0",
