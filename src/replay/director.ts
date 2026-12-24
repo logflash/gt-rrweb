@@ -182,7 +182,7 @@ type FontMorphPayload = {
   key?: string;
   duration: number;
   settledTextHold?: number;
-  segment?: { from: number; to: 0 | 1 };
+  segment?: { from: number; to: 0 | 1; previousElapsed?: number; motion?: unknown };
 };
 
 type SemanticAnimationPayload = {
@@ -286,9 +286,13 @@ function interruptedMorphs(events: eventWithTime[]) {
       const prior = previous.payload;
       const from = prior.segment?.from ?? 0;
       const to = prior.segment?.to ?? 1;
-      const fraction = (payload.segment.from - from) / (to - from);
-      if (fraction >= 0 && fraction <= 1) {
-        turns.set(previous.index, { index, duration: fraction * prior.duration });
+      // A spring can pass the same position twice. Use its recorded cut time
+      // when available and retain the linear clock for older recordings.
+      const elapsed = payload.segment.motion
+        ? payload.segment.previousElapsed
+        : ((payload.segment.from - from) / (to - from)) * prior.duration;
+      if (elapsed !== undefined && elapsed >= 0 && elapsed <= prior.duration) {
+        turns.set(previous.index, { index, duration: elapsed });
       }
     }
     previous = { index, payload };
@@ -319,6 +323,7 @@ export function compressTimeline(
   let animationEnd = -Infinity;
   let animationOriginalEnd = -Infinity;
   let pendingEndpoint: string | undefined;
+  let motionUntil = -Infinity;
   const turns = interruptedMorphs(events);
   let turn: { index: number; end: number } | undefined;
 
@@ -334,10 +339,15 @@ export function compressTimeline(
       !hidden.has(originalTimestamp);
     if (isDirectedClick(event)) lastPressOriginal = originalTimestamp;
 
+    // Keep the full destination commit (including later layout mutations,
+    // scrolls and lazy content) on the spring's clock through its final leg.
+    const inMotion = originalTimestamp <= motionUntil;
     if (turn) {
       // Do not compress long frames or add click dwell inside a running morph.
       directedTime = index === turn.index ? turn.end : Math.min(turn.end, directedTime + originalGap);
       if (index === turn.index) turn = undefined;
+    } else if (inMotion) {
+      directedTime += originalGap;
     } else if (press) {
       directedTime = Math.max(directedTime, animationEnd);
       if (originalTimestamp >= animationOriginalEnd) {
@@ -357,6 +367,7 @@ export function compressTimeline(
     if (nextTurn) {
       turn = { index: nextTurn.index, end: directedTime + nextTurn.duration };
     } else if (animation) {
+      if (animation.segment?.motion) motionUntil = originalTimestamp + animation.duration;
       const settledTextHold =
         Number.isFinite(animation.settledTextHold) &&
         (animation.settledTextHold ?? 0) > 0
@@ -378,7 +389,7 @@ export function compressTimeline(
         return element?.attributes?.['data-font-morph'] === pendingEndpoint;
       });
       pendingEndpoint = undefined;
-      if (!turn && !commitsEndpoint && directedTime < animationEnd)
+      if (!turn && !inMotion && !commitsEndpoint && directedTime < animationEnd)
         directedTime = animationEnd;
     }
     out.push({ ...event, timestamp: directedTime });

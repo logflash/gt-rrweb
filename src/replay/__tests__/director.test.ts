@@ -209,6 +209,25 @@ describe('directed pointer target projection', () => {
 });
 
 describe('directed timeline', () => {
+  it('preserves the actual cut time across non-linear turns and leaves independent morphs alone', () => {
+    const morph = (time: number, segment?: object) => event(time, {
+      tag: 'font-morph',
+      payload: { key: 'title', duration: 760, segment },
+    }, REPLAY_EVENT.Custom);
+    const result = compressTimeline([
+      mutation(0),
+      morph(10),
+      morph(140, { from: 0.15, to: 0, motion: {}, previousElapsed: 114 }),
+      morph(200, { from: 0.18, to: 1, motion: {}, previousElapsed: 51 }),
+      mutation(201),
+      mutation(210),
+      mutation(580),
+      mutation(1200),
+      morph(1300, { from: 0.5, to: 1, motion: {} }),
+    ], new Set(), () => false);
+    expect(result.map(e => e.timestamp)).toEqual([0, 10, 124, 175, 176, 185, 555, 935, 1035]);
+  });
+
   it('holds click-caused mutations until the deterministic ripple completes', () => {
     const events = [
       event(0, {}, REPLAY_EVENT.Meta),
