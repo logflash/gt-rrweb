@@ -3,6 +3,7 @@ import type { eventWithTime } from '@rrweb/types';
 import morphdomDefault from 'morphdom';
 
 import { documentCspNonce, nonceStyleElement, withCspStyleNonces } from '../csp';
+import { clickTarget } from '../clickTarget';
 import type { LocaleTextOverlay } from '../types';
 import {
   createDownloadIcon,
@@ -20,6 +21,7 @@ import {
   analyzePointerInput,
   buildScrollTracks,
   clampScrollPosition,
+  clickPointInTarget,
   collectDirectedClicks,
   createClickPositionResolver,
   cursorGlideStart,
@@ -1147,20 +1149,7 @@ function createPlayerInstance(
 
   function clickTargetElement(click: DirectedClick): Element | null {
     const node = mirror && click.id != null ? mirror.getNode(click.id) : null;
-    const element: Element | null = node
-      ? node.nodeType === Node.TEXT_NODE
-        ? node.parentElement
-        : node.nodeType === Node.ELEMENT_NODE
-          ? (node as Element)
-          : null
-      : null;
-    return (
-      element?.closest(
-        'button, summary, a[href], input, select, textarea, [role="button"], [role="link"]',
-      ) ??
-      element ??
-      null
-    );
+    return clickTarget(node);
   }
 
   function prepareClickVisibility(time: number): boolean {
@@ -1320,6 +1309,7 @@ function createPlayerInstance(
               target,
             );
           }
+          const point = clickPointInTarget(click, clickRect);
           const bounds = cursorBounds();
           const visibleRect = {
             left: Math.max(clickRect.left, bounds.left),
@@ -1331,10 +1321,10 @@ function createPlayerInstance(
             visibleRect.right >= visibleRect.left &&
             visibleRect.bottom >= visibleRect.top
           ) {
-            return projectPointIntoRect(click, visibleRect);
+            return projectPointIntoRect(point, visibleRect);
           }
           return constrainCursorPosition(
-            projectPointIntoRect(click, clickRect),
+            projectPointIntoRect(point, clickRect),
           );
         }
       }

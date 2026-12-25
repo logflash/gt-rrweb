@@ -17,6 +17,7 @@ export type ReplayIncrementalData = {
   source?: number;
   type?: number;
   pointerType?: number;
+  gtPoint?: Point;
   adds?: Array<{ node?: unknown }>;
   removes?: Array<{ id?: number }>;
   texts?: Array<{ id?: number; value?: string }>;
@@ -26,7 +27,7 @@ export type ReplayIncrementalData = {
   id?: number;
 };
 
-export type DirectedClick = { t: number; x: number; y: number; id: number };
+export type DirectedClick = Point & { t: number; id: number; gtPoint?: Point };
 
 export type Point = { x: number; y: number };
 
@@ -105,6 +106,17 @@ export function scrollDeltaToRevealRect(
   if (rect.bottom <= bounds.top) y = rect.top - top;
   else if (rect.top >= bounds.bottom) y = rect.bottom - bottom;
   return { x, y };
+}
+
+/** Resolve against the full target before clipping to the visible viewport. */
+export function clickPointInTarget(click: DirectedClick, rect: RectBounds): Point {
+  const p = click.gtPoint;
+  if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.y) ||
+      p.x < 0 || p.x > 1 || p.y < 0 || p.y > 1) return click;
+  return {
+    x: rect.left + p.x * (rect.right - rect.left),
+    y: rect.top + p.y * (rect.bottom - rect.top),
+  };
 }
 
 export function projectPointIntoRect(
@@ -233,6 +245,7 @@ export function analyzePointerInput(events: eventWithTime[]) {
   let sawTouchInput = false;
   let sawMousePress = false;
   let touchStarted = false;
+  let release: eventWithTime | undefined;
 
   for (const event of events) {
     const data = incrementalData(event);
@@ -248,6 +261,11 @@ export function analyzePointerInput(events: eventWithTime[]) {
     if (data.type === 1) sawMousePress = true;
     if (data.type === 7) {
       touchStarted = true;
+      release = undefined;
+      continue;
+    }
+    if (data.type === 9 && touchStarted) {
+      release = event;
       continue;
     }
     // A browser emits the synthetic Click after TouchEnd, so TouchEnd must not
@@ -255,13 +273,22 @@ export function analyzePointerInput(events: eventWithTime[]) {
     // consumes it. A swipe emits no Click and therefore creates no waypoint.
     if (data.type === 10) {
       touchStarted = false;
+      release = undefined;
       continue;
     }
-    const isTouchTap =
-      data.type === 2 && data.pointerType === 2 && touchStarted;
-    if (data.type === 1 || isTouchTap) {
-      directedData.add(data);
+    if (data.type === 1 || data.type === 2) {
+      // WebKit can emit a compatibility mouse click after a touch. Allow
+      // rounding to CSS pixels, but never treat an unrelated click as a tap.
+      const end = release && incrementalData(release);
+      const matchesRelease =
+        release && end && end.id === data.id &&
+        event.timestamp - release.timestamp <= 500 &&
+        end.x != null && data.x != null && Math.abs(end.x - data.x) <= 1 &&
+        end.y != null && data.y != null && Math.abs(end.y - data.y) <= 1;
+      if (data.type === 1 || (touchStarted && (data.pointerType === 2 || matchesRelease)))
+        directedData.add(data);
       touchStarted = false;
+      release = undefined;
     }
   }
 
@@ -462,6 +489,7 @@ export function collectDirectedClicks(
       x: data.x,
       y: data.y,
       id: typeof data.id === 'number' ? data.id : -1,
+      ...(data.gtPoint && { gtPoint: data.gtPoint }),
     });
   }
   return clicks;

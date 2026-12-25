@@ -27,6 +27,22 @@ corepack pnpm e2e
 
 `e2e:fixture` regenerates the generic browser recording used by the E2E suite.
 
+## Click positions
+
+The recorder saves the fractional position of a press inside its target so
+replay can follow a control that moves or resizes in translation. Older
+recordings retain the viewport-coordinate fallback.
+
+If you use rrweb directly, capture the target while it is still on screen,
+before harvesting translations or storing the events.
+
+```ts
+import { record } from '@rrweb/record'
+import { captureClickPosition } from 'gt-rrweb/harvest'
+
+record({ emit: (event) => events.push(captureClickPosition(event, record.mirror)) })
+```
+
 ## ICU message trees
 
 For a single rendered text node, record the catalog key in `data-_gt-hash` and

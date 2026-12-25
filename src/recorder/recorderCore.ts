@@ -4,6 +4,7 @@ import type { eventWithTime } from '@rrweb/types';
 
 import { nonceStyleElement } from '../csp';
 import { harvestLocales } from '../harvest';
+import { captureClickPosition } from './captureClickPosition';
 import {
   fetchInlinedFontCss,
   injectFontStyle,
@@ -240,7 +241,7 @@ export async function start(runConfig: RecorderConfig): Promise<void> {
   // Start rrweb capture — record() streams events to emit() and returns the stop fn.
   const stop = record({
     emit(event) {
-      activeEvents.push(event);
+      activeEvents.push(captureClickPosition(event, record.mirror));
     },
     // Drop high-volume cursor telemetry — the replay synthesizes the cursor from
     // click waypoints. (Scroll can't be disabled via `sampling` — it takes a

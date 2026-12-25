@@ -1,6 +1,8 @@
 import { EventType, IncrementalSource } from '@rrweb/types';
 import type { eventWithTime } from '@rrweb/types';
 
+export { captureClickPosition } from './recorder/captureClickPosition';
+
 import type {
   HarvestOptions,
   LocaleTextOverlay,

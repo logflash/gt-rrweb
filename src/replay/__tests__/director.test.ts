@@ -1,5 +1,6 @@
 import type { eventWithTime } from '@rrweb/types';
 import { describe, expect, it } from 'vitest';
+import { captureClickPosition } from '../../recorder/captureClickPosition';
 
 import {
   REPLAY_EVENT,
@@ -7,6 +8,7 @@ import {
   analyzePointerInput,
   buildScrollTracks,
   clampScrollPosition,
+  clickPointInTarget,
   collectDirectedClicks,
   createClickPositionResolver,
   cursorGlideStart,
@@ -57,6 +59,47 @@ const mutation = (timestamp: number) =>
   });
 
 describe('directed pointer input', () => {
+  const button = {
+    getBoundingClientRect: () => ({ left: 10, top: 15, width: 40, height: 20 }),
+  };
+  const mirror = {
+    getNode: () => ({ nodeType: 1, closest: () => button }) as unknown as Node,
+  };
+  const translated = { left: 120, top: 80, right: 200, bottom: 120 };
+
+  it.each([
+    ['mouse', [mouse(100, 1)]],
+    ['touch', [mouse(30, 7), mouse(70, 9), mouse(100, 2, { pointerType: 2 })]],
+    ['compatibility click', [mouse(30, 7), mouse(70, 9, { y: 30.4 }), mouse(71, 2, { pointerType: 0 })]],
+  ] as const)('preserves a nested %s hit across export, translation and clipping', (_, input) => {
+    const events = JSON.parse(JSON.stringify(
+      input.map((e) => captureClickPosition(e, mirror)),
+    )) as eventWithTime[];
+    const pointer = analyzePointerInput(events);
+    const clicks = collectDirectedClicks(events, 0, pointer.isDirectedClick);
+    expect(clicks).toHaveLength(1);
+    const click = clicks[0];
+    expect(click).toMatchObject({ x: 20, y: 30, gtPoint: { x: 0.25, y: 0.75 } });
+    expect(clickPointInTarget(click, { left: 10, top: 15, right: 50, bottom: 35 }))
+      .toEqual({ x: 20, y: 30 });
+    const point = clickPointInTarget(click, translated);
+    expect(point).toEqual({ x: 140, y: 110 });
+    expect(projectPointIntoRect(point, { ...translated, left: 150 }))
+      .toEqual({ x: 150.5, y: 110 });
+  });
+
+  it('retains legacy projection for missing, out-of-bounds or invalid anchors', () => {
+    const down = mouse(10, 1);
+    expect(captureClickPosition(down, { getNode: () => null })).toBe(down);
+    const outside = mouse(20, 1, { x: 80 });
+    expect(captureClickPosition(outside, mirror)).toBe(outside);
+    const click = { t: 10, x: 20, y: 30, id: 4 };
+    for (const gtPoint of [undefined, { x: Infinity, y: 0 }, { x: 0.3, y: -1 }]) {
+      const point = clickPointInTarget({ ...click, gtPoint }, translated);
+      expect(projectPointIntoRect(point, translated)).toEqual({ x: 120.5, y: 80.5 });
+    }
+  });
+
   it('uses the first mouse-down as the single click waypoint', () => {
     const events = [
       event(0, {} as Record<string, unknown>, REPLAY_EVENT.Meta),
@@ -93,6 +136,21 @@ describe('directed pointer input', () => {
         [],
       );
     }
+  });
+
+  it('rejects unrelated mouse clicks following a touch, without duplicating real presses', () => {
+    const tap = [mouse(10, 7), mouse(40, 9)];
+    for (const events of [
+      [...tap, mouse(41, 2, { id: 7 })],
+      [...tap, mouse(41, 2, { x: 90 })],
+      [...tap, mouse(1100, 2)],
+      [...tap, mouse(41, 10), mouse(42, 2)],
+    ]) {
+      expect(events.filter(analyzePointerInput(events).isDirectedClick)).toEqual([]);
+    }
+    const down = mouse(41, 1);
+    const mixed = [...tap, down, mouse(45, 2)];
+    expect(mixed.filter(analyzePointerInput(mixed).isDirectedClick)).toEqual([down]);
   });
 });
 
